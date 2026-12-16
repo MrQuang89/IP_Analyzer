@@ -202,7 +202,7 @@ Lớp `impairments.Impairments` mô tả các thành phần; thứ tự áp dụ
 
 | Nhóm | Thành phần | Tham số | Mô hình |
 |---|---|---|---|
-| Kênh | Đa đường (echo) | biên độ tương đối, trễ | $x(t)+g\,e^{jarphi}x(t-\Delta)$ → nhiễu xuyên chip (ISI) |
+| Kênh | Đa đường (echo) | biên độ tương đối, trễ | $x(t)+g\,e^{j\varphi}x(t-\Delta)$ → nhiễu xuyên chip (ISI) |
 | | Fading biên độ | σ (dB) | nhân mỗi xung hệ số $10^{N(0,\sigma)/20}$ |
 | | Nhiễu pha | σ bước (rad/mẫu) | $x\,e^{j\theta[n]}$, $\theta$ = bước ngẫu nhiên (random walk) |
 | Cộng thêm | Nhiễu nền | SNR; trắng / hồng 1/f / thông thấp | Gauss phức, công suất $P_s/\text{SNR}$ |
