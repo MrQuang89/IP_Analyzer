@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import dsp
-from .classify import PulseResult, analyze_pulse, FAMILY_NAMES
+from .classify import PulseResult, analyze_pulse, FAMILY_NAMES, Options
 
 
 @dataclass
@@ -43,12 +43,14 @@ def pri_analysis(toas: np.ndarray) -> dict:
             "prf": 1.0 / mean if mean else 0.0}
 
 
-def analyze_record(x: np.ndarray, fs: float, meta: dict | None = None) -> RecordResult:
-    pulses, noise = dsp.detect_pulses(x, fs)
+def analyze_record(x: np.ndarray, fs: float, meta: dict | None = None,
+                   opt: Options | None = None) -> RecordResult:
+    opt = opt or Options()
+    pulses, noise = dsp.detect_pulses(x, fs, thr_frac=opt.det_frac)
     rr = RecordResult(fs=fs, n_samples=len(x), noise_power=noise, meta=meta or {})
     nm = dsp.NoiseModel(x, fs, pulses)
     for p in pulses:
-        rr.pulses.append(analyze_pulse(x, p, fs, nm if nm.gaps else None))
+        rr.pulses.append(analyze_pulse(x, p, fs, nm if nm.gaps else None, opt))
     if rr.pulses:
         votes = Counter(p.family for p in rr.pulses)
         rr.family = votes.most_common(1)[0][0]

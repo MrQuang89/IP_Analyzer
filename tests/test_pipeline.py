@@ -52,3 +52,24 @@ def test_noise_only_has_no_pulses():
     x = 0.05 * (rng.standard_normal(20000) + 1j * rng.standard_normal(20000))
     rr = analyzer.analyze_record(x, 100e6)
     assert rr.pulses == []
+
+
+def _rec(mod, **kw):
+    smp, meta = signals.make_record(mod, snr_db=15, seed=3, f_off=2e6, bw=12e6)
+    x = (smp[:, 0] + 1j * smp[:, 1]) / 2048
+    return analyzer.analyze_record(x, meta["fs"], meta, **kw)
+
+
+def test_manual_force_family():
+    from ip_analyzer.classify import Options
+    assert _rec("NLFM", opt=Options(family="LFM")).family == "LFM"
+    assert _rec("LFM_UP", opt=Options(family="NLFM")).family == "NLFM"
+    rr = _rec("COSTAS", opt=Options(family="FSK", fsk_levels=4))
+    assert rr.pulses[0].params["Số mức tần số"][0] == 4
+    assert _rec("QPSK", opt=Options(family="BPSK")).family == "BPSK"
+    assert _rec("BPSK_MSEQ31", opt=Options(chip=10e-6 / 31)).family == "BPSK"
+
+
+def test_manual_defaults_equal_auto():
+    from ip_analyzer.classify import Options
+    assert _rec("SFM", opt=Options()).family == _rec("SFM").family == "SFM"

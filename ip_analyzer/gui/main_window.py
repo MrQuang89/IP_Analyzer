@@ -14,10 +14,11 @@ from PySide6.QtGui import QAction, QFont
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QHBoxLayout, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit, QProgressDialog,
                                QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem, QTabWidget,
-                               QVBoxLayout, QWidget, QDoubleSpinBox, QFormLayout, QComboBox)
+                               QVBoxLayout, QWidget, QDoubleSpinBox, QFormLayout, QComboBox, QCheckBox, QGroupBox,
+                               QScrollArea)
 
 from .. import analyzer, recio, signals
-from ..classify import FAMILY_NAMES
+from ..classify import FAMILY_NAMES, Options
 from ..report import eng, text_report
 from . import plots
 from .generator_dialog import GeneratorDialog
@@ -97,6 +98,7 @@ class MainWindow(QMainWindow):
         dock.setWidget(w)
         self.addDockWidget(Qt.LeftDockWidgetArea, dock)
 
+        self._build_manual_dock()
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
         self.tab_train = PlotTab()
@@ -138,6 +140,205 @@ class MainWindow(QMainWindow):
         self.batch.setColumnWidth(3, 300)
         self.tabs.addTab(self.batch, "5. Đánh giá hàng loạt")
 
+    # ------------------------------------------------------------------ chế độ thủ công
+    FAMILIES = [("AUTO", "Tự động (cây quyết định)")] + [(k, v) for k, v in FAMILY_NAMES.items() if k != "UNKNOWN"]
+
+    def _dsb(self, v, lo, hi, dec=2, suffix="", step=None, tip=""):
+        w = QDoubleSpinBox()
+        w.setDecimals(dec)
+        w.setRange(lo, hi)
+        w.setValue(v)
+        w.setSuffix(suffix)
+        if step:
+            w.setSingleStep(step)
+        w.setToolTip(tip)
+        w.valueChanged.connect(self._manual_changed)
+        return w
+
+    def _isb(self, v, lo, hi, tip=""):
+        w = QSpinBox()
+        w.setRange(lo, hi)
+        w.setValue(v)
+        w.setToolTip(tip)
+        w.valueChanged.connect(self._manual_changed)
+        return w
+
+    def _build_manual_dock(self):
+        dock = QDockWidget("Phân tích thủ công", self)
+        dock.setFeatures(QDockWidget.DockWidgetMovable)
+        self.manual_dock = dock
+        outer = QWidget()
+        ol = QVBoxLayout(outer)
+        self.chk_manual = QCheckBox("Bật chế độ phân tích thủ công")
+        self.chk_manual.toggled.connect(self._manual_toggled)
+        ol.addWidget(self.chk_manual)
+        self.box = QWidget()
+        bl = QVBoxLayout(self.box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        d = Options()
+        # --- loại tín hiệu
+        g = QGroupBox("Loại tín hiệu (ép bộ ước lượng)")
+        f = QFormLayout(g)
+        self.cb_family = QComboBox()
+        for k, v in self.FAMILIES:
+            self.cb_family.addItem(v, k)
+        self.cb_family.setToolTip("Chọn dạng điều chế để ép phần mềm tính tham số theo dạng đó, bỏ qua cây quyết định.")
+        self.cb_family.currentIndexChanged.connect(self._manual_changed)
+        f.addRow(self.cb_family)
+        bl.addWidget(g)
+        # --- tiền xử lý
+        g = QGroupBox("Tiền xử lý / đo f(t)")
+        f = QFormLayout(g)
+        self.cb_band = QComboBox()
+        self.cb_band.addItems(["Tự động", "Thủ công", "Tắt lọc"])
+        self.cb_band.currentIndexChanged.connect(self._manual_changed)
+        self.cb_band.setToolTip("Lọc thông dải quanh phổ xung để tăng SNR trước khi đo tần số/pha.")
+        self.sp_flo = self._dsb(-5, -500, 500, 2, " MHz", 0.5, "Biên dưới của băng lọc (so với tâm số hóa)")
+        self.sp_fhi = self._dsb(5, -500, 500, 2, " MHz", 0.5, "Biên trên của băng lọc")
+        self.btn_band = QPushButton("Lấy băng từ xung hiện tại")
+        self.btn_band.clicked.connect(self._take_band)
+        self.sp_med = self._isb(d.med, 1, 101, "Cửa sổ trung vị cho f(t) (lẻ). Lớn → phẳng hơn, che bước nhảy ngắn.")
+        self.sp_avg = self._isb(d.avg, 1, 101, "Cửa sổ trung bình trượt cho f(t).")
+        self.sp_trim = self._dsb(d.trim * 100, 0, 30, 1, " %", 1, "Cắt hai đầu xung khi đo (loại hiệu ứng sườn).")
+        self.sp_det = self._dsb(d.det_frac, 0.05, 0.9, 2, "", 0.05, "Ngưỡng phát hiện xung = nền + hệ số × (đỉnh − nền).")
+        for lab, w in (("Băng lọc", self.cb_band), ("f thấp", self.sp_flo), ("f cao", self.sp_fhi), ("", self.btn_band),
+                       ("Trung vị f(t)", self.sp_med), ("Trung bình f(t)", self.sp_avg), ("Cắt đầu/cuối", self.sp_trim),
+                       ("Ngưỡng phát hiện xung", self.sp_det)):
+            f.addRow(lab, w)
+        bl.addWidget(g)
+        # --- điều tần
+        self.g_fm = QGroupBox("Điều tần (LFM / NLFM / SFM / FSK)")
+        f = QFormLayout(self.g_fm)
+        self.sp_ratio = self._dsb(d.fm_ratio, 0.05, 1.0, 2, "", 0.05, "R/B_h trên ngưỡng này → coi là điều tần (chỉ khi để chế độ Tự động).")
+        self.sp_lin = self._dsb(d.lin_thr * 100, 0.1, 20, 2, " %", 0.25, "Phi tuyến (rms/B) dưới ngưỡng → LFM, trên → NLFM.")
+        self.sp_prom = self._dsb(d.ext_prom, 0.05, 0.9, 2, "", 0.05, "Độ nổi cực trị (× B) để tính là một đỉnh/đáy của SFM.")
+        self.sp_lv = self._isb(0, 0, 16, "Ép số mức tần số FSK (0 = tự động từ histogram).")
+        self.sp_empty = self._dsb(d.fsk_empty, 0.005, 0.5, 3, "", 0.01, "Bin histogram coi là rỗng nếu thấp hơn tỉ lệ này × bin cao nhất.")
+        for lab, w in (("Ngưỡng R/B_h", self.sp_ratio), ("Ngưỡng phi tuyến (LFM↔NLFM)", self.sp_lin),
+                       ("Độ nổi cực trị (SFM)", self.sp_prom), ("Số mức FSK (0=tự động)", self.sp_lv),
+                       ("Ngưỡng bin rỗng (FSK)", self.sp_empty)):
+            f.addRow(lab, w)
+        bl.addWidget(self.g_fm)
+        # --- điều pha
+        self.g_pm = QGroupBox("Điều pha (BPSK / QPSK / đa pha)")
+        f = QFormLayout(self.g_pm)
+        self.sp_jump = self._dsb(d.jump_thr, 0.1, 3.1, 2, " rad", 0.1, "Bước nhảy pha tối thiểu để tính là biên chip.")
+        self.sp_chip = self._dsb(0, 0, 1000, 3, " µs", 0.1, "Ép độ rộng chip (0 = tự dò).")
+        self.cb_m = QComboBox()
+        self.cb_m.addItems(["Tự động", "2", "4", "8", "16"])
+        self.cb_m.currentIndexChanged.connect(self._manual_changed)
+        self.cb_m.setToolTip("Ép số mức pha M của mạng pha.")
+        for lab, w in (("Ngưỡng nhảy pha", self.sp_jump), ("Độ rộng chip (0=tự động)", self.sp_chip),
+                       ("Số mức pha M", self.cb_m)):
+            f.addRow(lab, w)
+        bl.addWidget(self.g_pm)
+        # --- nút
+        row = QHBoxLayout()
+        self.chk_live = QCheckBox("Tự áp dụng")
+        self.chk_live.setChecked(True)
+        btn = QPushButton("Áp dụng")
+        btn.clicked.connect(self.analyze)
+        rst = QPushButton("Mặc định")
+        rst.clicked.connect(self.reset_manual)
+        row.addWidget(self.chk_live)
+        row.addWidget(btn)
+        row.addWidget(rst)
+        bl.addLayout(row)
+        self.lbl_hint = QLabel("")
+        self.lbl_hint.setWordWrap(True)
+        bl.addWidget(self.lbl_hint)
+        bl.addStretch(1)
+        ol.addWidget(self.box)
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(outer)
+        sc.setMinimumWidth(300)
+        dock.setWidget(sc)
+        self.addDockWidget(Qt.RightDockWidgetArea, dock)
+        self.box.setEnabled(False)
+        self._update_visibility()
+
+    HINTS = {
+        "AUTO": "Cây quyết định tự chọn dạng. Chỉnh các ngưỡng để thử độ nhạy.",
+        "CW": "Không điều chế: chỉ đo tần số sóng mang và băng thông.",
+        "LFM": "Ép LFM: tham số k, B, B·τ từ hồi quy tuyến tính của f(t). Chỉnh trung vị/trung bình/cắt đầu cuối để giảm nhiễu.",
+        "NLFM": "Ép NLFM: đo B, độ phi tuyến, tỉ số độ dốc đầu/giữa.",
+        "SFM": "Ép SFM: tìm f_m bằng FFT của f(t), Δf và β bằng bình phương tối thiểu. Dùng 'Độ nổi cực trị' khi ở tự động.",
+        "FSK": "Ép FSK: đặt số mức (k-means) nếu histogram không tách được; điều chỉnh ngưỡng bin rỗng.",
+        "BPSK": "Ép BPSK (M=2): giải mã mã ±1. Chỉnh ngưỡng nhảy pha / độ rộng chip nếu dò chip sai.",
+        "QPSK": "Ép QPSK (M=4): xuất chuỗi pha ×π/2.",
+        "FRANK_P1": "Ép Frank/P1: N = √(số chip); phân biệt Frank/P1 qua nhóm đầu.",
+        "P3_P4": "Ép P3/P4: đo độ cong pha giữa các chip.",
+    }
+
+    def _update_visibility(self):
+        fam = self.cb_family.currentData()
+        fm_on = fam in ("AUTO", "LFM", "NLFM", "SFM", "FSK")
+        pm_on = fam in ("AUTO", "CW", "BPSK", "QPSK", "FRANK_P1", "P3_P4")
+        self.g_fm.setEnabled(fm_on)
+        self.g_pm.setEnabled(pm_on)
+        self.sp_ratio.setEnabled(fam == "AUTO")
+        self.sp_lin.setEnabled(fam in ("AUTO", "LFM", "NLFM"))
+        self.sp_prom.setEnabled(fam in ("AUTO", "LFM", "NLFM", "SFM"))
+        self.sp_lv.setEnabled(fam in ("AUTO", "FSK"))
+        self.sp_empty.setEnabled(fam in ("AUTO", "FSK"))
+        manual_band = self.cb_band.currentIndex() == 1
+        self.sp_flo.setEnabled(manual_band)
+        self.sp_fhi.setEnabled(manual_band)
+        self.btn_band.setEnabled(manual_band)
+        self.lbl_hint.setText(self.HINTS.get(fam, ""))
+
+    def _manual_toggled(self, on):
+        self.box.setEnabled(on)
+        self.analyze()
+
+    def _manual_changed(self, *_):
+        self._update_visibility()
+        if self.chk_manual.isChecked() and self.chk_live.isChecked():
+            self.analyze()
+
+    def options(self) -> Options:
+        if not self.chk_manual.isChecked():
+            return Options()
+        m = [0, 2, 4, 8, 16][self.cb_m.currentIndex()]
+        return Options(
+            family=self.cb_family.currentData(),
+            band_mode=["auto", "manual", "off"][self.cb_band.currentIndex()],
+            f_lo=self.sp_flo.value() * 1e6, f_hi=self.sp_fhi.value() * 1e6,
+            med=self.sp_med.value(), avg=self.sp_avg.value(), trim=self.sp_trim.value() / 100,
+            det_frac=self.sp_det.value(), fm_ratio=self.sp_ratio.value(),
+            lin_thr=self.sp_lin.value() / 100, ext_prom=self.sp_prom.value(),
+            fsk_levels=self.sp_lv.value(), fsk_empty=self.sp_empty.value(),
+            jump_thr=self.sp_jump.value(), chip=self.sp_chip.value() * 1e-6, mpsk=m)
+
+    def _take_band(self):
+        if self.rr and self.rr.pulses:
+            ob = self.rr.pulses[self.sp.value() - 1].band
+            for w, v in ((self.sp_flo, ob["f_lo"]), (self.sp_fhi, ob["f_hi"])):
+                w.blockSignals(True)
+                w.setValue(v / 1e6)
+                w.blockSignals(False)
+            self._manual_changed()
+
+    def reset_manual(self):
+        d = Options()
+        widgets = [self.cb_family, self.cb_band, self.sp_flo, self.sp_fhi, self.sp_med, self.sp_avg, self.sp_trim,
+                   self.sp_det, self.sp_ratio, self.sp_lin, self.sp_prom, self.sp_lv, self.sp_empty,
+                   self.sp_jump, self.sp_chip, self.cb_m]
+        for w in widgets:
+            w.blockSignals(True)
+        self.cb_family.setCurrentIndex(0)
+        self.cb_band.setCurrentIndex(0)
+        self.cb_m.setCurrentIndex(0)
+        for w, v in ((self.sp_flo, -5), (self.sp_fhi, 5), (self.sp_med, d.med), (self.sp_avg, d.avg),
+                     (self.sp_trim, d.trim * 100), (self.sp_det, d.det_frac), (self.sp_ratio, d.fm_ratio),
+                     (self.sp_lin, d.lin_thr * 100), (self.sp_prom, d.ext_prom), (self.sp_lv, 0),
+                     (self.sp_empty, d.fsk_empty), (self.sp_jump, d.jump_thr), (self.sp_chip, 0)):
+            w.setValue(v)
+        for w in widgets:
+            w.blockSignals(False)
+        self._manual_changed()
+
     # ------------------------------------------------------------------ file
     def open_folder(self, folder=None):
         folder = folder or QFileDialog.getExistingDirectory(self, "Chọn thư mục dữ liệu", self._default_dir())
@@ -173,6 +374,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Lỗi đọc file", str(e))
             return
         self.path = path
+        self._keep_pulse = False
         self.analyze()
 
     def load_arrays(self, x, meta, title):
@@ -186,16 +388,18 @@ class MainWindow(QMainWindow):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             fs = self.meta["fs"]
-            self.rr = analyzer.analyze_record(self.x, fs, self.meta)
+            self.rr = analyzer.analyze_record(self.x, fs, self.meta, self.options())
         finally:
             QApplication.restoreOverrideCursor()
         rr = self.rr
+        keep = self.sp.value() if getattr(self, '_keep_pulse', False) else 1
+        self._keep_pulse = True
         self.setWindowTitle(f"{APP} – {os.path.basename(str(self.path))}")
         plots.plot_train(self.tab_train.fig, self.x, fs, rr)
         self.tab_train.redraw()
         self.sp.blockSignals(True)
         self.sp.setMaximum(max(1, len(rr.pulses)))
-        self.sp.setValue(1)
+        self.sp.setValue(min(keep, self.sp.maximum()))
         self.sp.blockSignals(False)
         self.report.setPlainText(text_report(rr))
         self.refresh_pulse()
@@ -279,7 +483,7 @@ class MainWindow(QMainWindow):
             p = self.list.item(i).data(Qt.UserRole)
             try:
                 x, meta = recio.load_record(p)
-                rr = analyzer.analyze_record(x, meta["fs"], meta)
+                rr = analyzer.analyze_record(x, meta["fs"], meta)   # luôn dùng chế độ tự động
             except Exception as e:  # noqa: BLE001
                 continue
             truth = meta.get("truth", {}).get("family", "?")

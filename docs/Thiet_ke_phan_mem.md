@@ -58,6 +58,7 @@ Các dạng được nhận dạng: **CW** (không điều chế), **LFM**, **NL
 | FR-6 | Sinh tín hiệu giả lập có kiểm soát và lưu thành bản ghi; sinh bộ dữ liệu mẫu. |
 | FR-7 | Đánh giá hàng loạt trên thư mục có nhãn thật, hiển thị đúng/sai. |
 | FR-8 | Xuất báo cáo JSON/TXT; có giao diện dòng lệnh (`generate`, `analyze`, `evaluate`). |
+| FR-9 | **Chế độ phân tích thủ công:** người dùng ép loại tín hiệu và chỉnh tham số phân tích cho từng loại (§8.1). |
 
 ### 2.2 Yêu cầu phi chức năng
 
@@ -447,6 +448,26 @@ Giao diện PySide6 (Qt 6) + Matplotlib (backend Qt, thanh công cụ zoom/pan/l
 Menu: **Tệp** (mở bản ghi/thư mục, xuất JSON/TXT, thoát), **Công cụ** (hộp thoại *Sinh tín hiệu giả lập*, *Sinh bộ dữ liệu mẫu*, *Đánh giá hàng loạt*), **Trợ giúp**.
 
 *Quy trình người dùng điển hình:* mở thư mục `data/` → chọn file trong danh sách → phần mềm tự phân tích → xem thẻ 2/3 → xuất báo cáo. Hoặc *Công cụ ▸ Sinh tín hiệu giả lập*, đổi SNR/B/PW và xem phần mềm nhận dạng ra sao.
+
+### 8.1 Chế độ phân tích thủ công
+
+Bảng **Phân tích thủ công** (dock bên phải) bật bằng ô *Bật chế độ phân tích thủ công*. Các lựa chọn được gói trong lớp `classify.Options` và chuyển xuống toàn bộ chuỗi xử lý (`analyze_record → analyze_pulse`); mặc định của `Options` chính là chế độ tự động nên hai chế độ cho kết quả như nhau khi chưa chỉnh gì. Mỗi thay đổi tự phân tích lại (có thể tắt *Tự áp dụng*), giữ nguyên xung đang xem; nút *Mặc định* đặt lại.
+
+| Nhóm | Tham số | Tác dụng |
+|---|---|---|
+| **Loại tín hiệu** | Tự động / CW / LFM / NLFM / SFM / FSK / BPSK / QPSK / Frank-P1 / P3-P4 | Ép chọn nhánh (FM hoặc điều pha) và bộ ước lượng của họ đó, **bỏ qua cây quyết định**; vẫn tính đủ tham số của họ được chọn (vd. ép LFM cho NLFM → vẫn cho k, B, độ phi tuyến). |
+| Tiền xử lý | Băng lọc: tự động / thủ công (f thấp, f cao; nút *Lấy băng từ xung hiện tại*) / tắt | Đặt băng thông của bộ lọc tăng SNR; tắt để xem ảnh hưởng của nhiễu ngoài băng. |
+| | Cửa sổ trung vị, trung bình của f(t); % cắt đầu/cuối | Đánh đổi giữa nhiễu và độ phân giải thời gian của f(t). Trung vị lớn che các bước nhảy ngắn. |
+| | Ngưỡng phát hiện xung | Hệ số ngưỡng giữa nền nhiễu và đỉnh (§6.2). |
+| Điều tần (LFM/NLFM/SFM/FSK) | Ngưỡng R/B_h | Ranh giới nhánh điều tần/sóng mang không đổi (chỉ khi Tự động). |
+| | Ngưỡng phi tuyến | Ranh giới LFM ↔ NLFM (§6.6). |
+| | Độ nổi cực trị | Số đỉnh/đáy của f(t) để kết luận SFM. |
+| | Số mức FSK (0 = tự động), ngưỡng bin rỗng | Ép số mức bằng k-means khi histogram không tách rõ. |
+| Điều pha (BPSK/QPSK/đa pha) | Ngưỡng nhảy pha (rad) | Độ lớn bước nhảy tối thiểu để tính là biên chip. |
+| | Độ rộng chip (µs) | Ép $T_c$ khi dò tự động sai (vd. mã có chuỗi dài cùng dấu). |
+| | Số mức pha M (2/4/8/16) | Ép mạng pha thay cho dò tự động. |
+
+Chỉ các tham số liên quan tới loại tín hiệu đang chọn được mở (các ô còn lại mờ đi) và có chú giải khi rê chuột. *Đánh giá hàng loạt* luôn chạy ở chế độ tự động để kết quả so sánh được.
 
 Mọi thao tác nặng chạy tuần tự trong luồng GUI với con trỏ chờ (một bản ghi < 1 s); phân tích hàng loạt dùng hộp thoại tiến trình, có thể hủy.
 

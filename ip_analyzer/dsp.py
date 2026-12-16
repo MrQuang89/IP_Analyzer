@@ -23,7 +23,7 @@ class PulseInfo:
     snr_db: float       # SNR trên mỗi mẫu (toàn băng fs)
 
 
-def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16):
+def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16, thr_frac: float = 0.25):
     """Phát hiện xung theo đường bao công suất. Trả (list[PulseInfo], noise_power)."""
     p = np.abs(x) ** 2
     L = 8
@@ -32,7 +32,7 @@ def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16):
     top = float(np.percentile(ps, 99))
     if top < 4 * noise:
         return [], noise
-    thr = noise + 0.25 * (top - noise)
+    thr = noise + thr_frac * (top - noise)
     mask = ps > thr
     d = np.diff(np.concatenate([[0], mask.astype(int), [0]]))
     starts, stops = np.where(d == 1)[0], np.where(d == -1)[0]

@@ -5,6 +5,7 @@ Phần mềm **chạy độc lập trên PC** (giao diện PySide6) để phân 
 * Phát hiện xung; đo TOA, PW, PRI/PRF, biên độ, SNR.
 * Phân loại: **CW, LFM, NLFM, SFM, FSK (BFSK/MFSK/Costas), BPSK (Barker, chuỗi m), QPSK, Frank/P1, P3/P4**.
 * Ước lượng tham số theo từng dạng: băng thông, tốc độ quét tần, chỉ số điều chế, độ rộng chip, mã pha, chuỗi nhảy tần…
+* **Chế độ phân tích thủ công**: ép loại tín hiệu và chỉnh tham số (băng lọc, cửa sổ f(t), ngưỡng nhảy pha, độ rộng chip, số mức FSK/M…) ngay trên giao diện.
 * Đồ thị: chuỗi xung, f(t), pha, STFT, phổ, nén xung; xuất báo cáo JSON/TXT; đánh giá hàng loạt.
 * Dữ liệu giả lập: 15 dạng điều chế, AWGN, độ lệch tần, ADC 12 bit, định dạng IQ hoặc trung tần thực.
 
