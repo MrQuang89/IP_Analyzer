@@ -7,7 +7,7 @@ Phần mềm **chạy độc lập trên PC** (giao diện PySide6) để phân 
 * Ước lượng tham số theo từng dạng: băng thông, tốc độ quét tần, chỉ số điều chế, độ rộng chip, mã pha, chuỗi nhảy tần…
 * **Chế độ phân tích thủ công**: ép loại tín hiệu và chỉnh tham số (băng lọc, cửa sổ f(t), ngưỡng nhảy pha, độ rộng chip, số mức FSK/M…) ngay trên giao diện.
 * Đồ thị: chuỗi xung, f(t), pha, STFT, phổ, nén xung; xuất báo cáo JSON/TXT; đánh giá hàng loạt.
-* Dữ liệu giả lập: 15 dạng điều chế, AWGN, độ lệch tần, ADC 12 bit, định dạng IQ hoặc trung tần thực.
+* Dữ liệu giả lập: 15 dạng điều chế, độ lệch tần, ADC 12 bit, định dạng IQ hoặc trung tần thực; **dữ liệu sạch hoặc trộn nhiễu/tạp nhiễu tùy chọn** (nhiễu nền trắng/hồng/thông thấp, đơn tần, băng hẹp, nhiễu xung, xung radar lạ, đa đường, fading, nhiễu pha, lệch I/Q, DC, bão hòa ADC) – khi sinh mới hoặc trộn vào bản ghi có sẵn.
 
 📄 **Tài liệu thiết kế (phân loại điều chế & nguyên lý phân tích tham số):** [`docs/Thiet_ke_phan_mem.md`](docs/Thiet_ke_phan_mem.md)
 
@@ -22,6 +22,10 @@ Dòng lệnh:
 
 ```bash
 python -m ip_analyzer generate --out data  # sinh lại bộ dữ liệu mẫu (50 bản ghi)
+python -m ip_analyzer generate --clean --out data_clean   # bộ dữ liệu SẠCH
+python -m ip_analyzer generate --hard --out data_hard     # bộ dữ liệu KHÓ (nhiễu/méo ngẫu nhiên)
+python -m ip_analyzer degrade data_clean/LFM_UP_clean.bin ra.bin --snr 8 --tone-sir 10   # trộn nhiễu vào bản ghi sạch
+python scripts/stress_test.py 3            # độ bền theo từng loại nhiễu
 python -m ip_analyzer analyze data/COSTAS_snr15.bin          # báo cáo văn bản (--json cho JSON)
 python -m ip_analyzer evaluate data        # chấm độ chính xác trên dữ liệu có nhãn
 python -m pytest -q                        # kiểm thử

@@ -36,7 +36,7 @@ class Options:
     avg: int = 9                # cửa sổ trung bình của f(t) (mẫu)
     trim: float = 0.05          # tỉ lệ cắt hai đầu xung khi đo f(t)
     # --- phát hiện xung
-    det_frac: float = 0.25      # ngưỡng phát hiện = nền + det_frac·(đỉnh − nền)
+    det_frac: float = 0.12      # ngưỡng phát hiện = nền + det_frac·(đỉnh − nền)
     # --- quyết định nhánh
     fm_ratio: float = 0.35      # R/B_h vượt ngưỡng này → nhánh điều tần
     # --- điều tần
@@ -493,9 +493,13 @@ def analyze_pulse(x: np.ndarray, info: dsp.PulseInfo, fs: float, noise_model=Non
         ob = {**ob, "f_lo": -fs / 2, "f_hi": fs / 2, "bw": fs}
         ext = x[a:b]
     else:
-        ext = dsp.band_filter(x[a:b], fs, ob["f_lo"], ob["f_hi"])
+        ext = dsp.band_filter(x[a:b], fs, ob["f_lo"], ob["f_hi"], ob.get("notches"))
     y = ext[info.start - a: info.start - a + len(seg_raw)]
     n = len(y)
+    if n < 48:
+        return PulseResult(info=info, family="UNKNOWN", name="Xung quá ngắn để phân tích", y=y,
+                           f_inst=np.zeros(max(n - 1, 1)), phase=np.zeros(n), band=ob,
+                           params={"Độ rộng xung PW": (info.pw, "s")})
     tr = max(8, int(opt.trim * n))
     f_inst = dsp.inst_freq(y, fs, opt.med, opt.avg)
     f_mid = f_inst[tr:-tr]

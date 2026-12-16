@@ -22,6 +22,7 @@ from ..classify import FAMILY_NAMES, Options
 from ..report import eng, text_report
 from . import plots
 from .generator_dialog import GeneratorDialog
+from .degrade_dialog import DegradeDialog
 
 APP = "IP Analyzer – Phân tích điều chế nội xung radar"
 
@@ -65,7 +66,7 @@ class MainWindow(QMainWindow):
             a.triggered.connect(slot)
             m.addAction(a)
         t = mb.addMenu("&Công cụ")
-        for text, slot in (("Sinh tín hiệu giả lập…", self.generate), ("Sinh bộ dữ liệu mẫu vào thư mục…", self.make_dataset),
+        for text, slot in (("Sinh tín hiệu giả lập…", self.generate), ("Trộn nhiễu vào bản ghi đang mở…", self.degrade), ("Sinh bộ dữ liệu mẫu vào thư mục…", self.make_dataset),
                            ("Đánh giá hàng loạt thư mục hiện tại", self.run_batch)):
             a = QAction(text, self)
             a.triggered.connect(slot)
@@ -200,7 +201,7 @@ class MainWindow(QMainWindow):
         self.sp_med = self._isb(d.med, 1, 101, "Cửa sổ trung vị cho f(t) (lẻ). Lớn → phẳng hơn, che bước nhảy ngắn.")
         self.sp_avg = self._isb(d.avg, 1, 101, "Cửa sổ trung bình trượt cho f(t).")
         self.sp_trim = self._dsb(d.trim * 100, 0, 30, 1, " %", 1, "Cắt hai đầu xung khi đo (loại hiệu ứng sườn).")
-        self.sp_det = self._dsb(d.det_frac, 0.05, 0.9, 2, "", 0.05, "Ngưỡng phát hiện xung = nền + hệ số × (đỉnh − nền).")
+        self.sp_det = self._dsb(d.det_frac, 0.02, 0.9, 2, "", 0.02, "Ngưỡng phát hiện xung = nền + hệ số × (đỉnh − nền).")
         for lab, w in (("Băng lọc", self.cb_band), ("f thấp", self.sp_flo), ("f cao", self.sp_fhi), ("", self.btn_band),
                        ("Trung vị f(t)", self.sp_med), ("Trung bình f(t)", self.sp_avg), ("Cắt đầu/cuối", self.sp_trim),
                        ("Ngưỡng phát hiện xung", self.sp_det)):
@@ -454,6 +455,29 @@ class MainWindow(QMainWindow):
                 x, meta = recio.load_record(tmp + ".bin")
             self.load_arrays(x, meta, f"{kw['mod']} (bộ nhớ)")
 
+    def degrade(self):
+        if self.x is None:
+            QMessageBox.information(self, "Trộn nhiễu", "Hãy mở một bản ghi (nên là dữ liệu sạch) trước.")
+            return
+        d = DegradeDialog(self, os.path.basename(str(self.path)))
+        if not d.exec():
+            return
+        from ..impairments import Impairments, degrade_record, quantize_iq
+        imp = d.imp.value()
+        x = degrade_record(self.x, self.meta["fs"], imp, seed=d.seed.value())
+        meta = dict(self.meta)
+        meta.update(format="iq_float", impairments=imp.to_dict(), clean=False,
+                    source=os.path.basename(str(self.path)), snr_db=imp.snr_db)
+        title = f"{os.path.splitext(os.path.basename(str(self.path)))[0]} + nhiễu"
+        if QMessageBox.question(self, "Lưu file?", "Lưu bản ghi đã trộn nhiễu (.bin + .json, IQ 12 bit)?") == QMessageBox.Yes:
+            p, _ = QFileDialog.getSaveFileName(self, "Lưu bản ghi", f"{title.replace(' + ', '_')}.bin", "Bản ghi (*.bin)")
+            if p:
+                m2 = {**meta, "format": "iq_int16", "adc_bits": 12, "if_freq": 0.0}
+                recio.save_record(p, quantize_iq(x, 12), m2)
+                self.load(p)
+                return
+        self.load_arrays(x, meta, title)
+
     def make_dataset(self):
         folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục đích cho bộ dữ liệu mẫu", self._default_dir())
         if not folder:
@@ -487,13 +511,14 @@ class MainWindow(QMainWindow):
             except Exception as e:  # noqa: BLE001
                 continue
             truth = meta.get("truth", {}).get("family", "?")
-            good = [q.family == truth for q in rr.pulses]
-            res = "ĐÚNG" if good and all(good) else ("—" if truth == "?" else "SAI")
+            ok_n, n_truth, extra = analyzer.score_against_truth(rr, meta)
+            res = "ĐÚNG" if ok_n == n_truth > 0 else ("—" if truth == "?" else "SAI")
             ok += res == "ĐÚNG"
+            good = [True] * ok_n + [False] * (n_truth - ok_n)
             r = self.batch.rowCount()
             self.batch.insertRow(r)
             for c, v in enumerate([os.path.basename(p), truth, rr.family, rr.name,
-                                   f"{sum(good)}/{len(good)}", res]):
+                                   f"{ok_n}/{n_truth}" + (f" (+{extra} lạ)" if extra else ""), res]):
                 it = QTableWidgetItem(v)
                 if res == "SAI":
                     it.setForeground(Qt.red)

@@ -1,0 +1,53 @@
+{
+ "version": 1,
+ "format": "iq_int16",
+ "fs": 100000000.0,
+ "adc_bits": 12,
+ "if_freq": 0.0,
+ "n_samples": 30812,
+ "pri": 4.930238398817645e-05,
+ "n_pulses": 6,
+ "toas": [
+  1.232e-05,
+  6.162e-05,
+  0.00011092,
+  0.00016022,
+  0.00020952,
+  0.00025882
+ ],
+ "snr_db": 12.157881350136105,
+ "impairments": {
+  "snr_db": 12.157881350136105,
+  "noise_color": "white",
+  "noise_bw": 41775186.31079461,
+  "tone_sir_db": null,
+  "tone_freq": 5000000.0,
+  "nb_sir_db": null,
+  "nb_freq": -10000000.0,
+  "nb_bw": 2000000.0,
+  "impulse_inr_db": null,
+  "impulse_rate": 2.0,
+  "spur_sir_db": null,
+  "spur_mod": "LFM_UP",
+  "spur_pw": 5e-06,
+  "spur_pri": 3.3e-05,
+  "spur_freq": -8000000.0,
+  "spur_bw": 10000000.0,
+  "echo_gain_db": null,
+  "echo_delay": 1e-06,
+  "fading_db": 0.0,
+  "phase_noise": 0.0,
+  "iq_gain_db": 0.4264628156980508,
+  "iq_phase_deg": 4.828655255129153,
+  "dc_offset": 0.0,
+  "adc_drive": 1.0
+ },
+ "clean": false,
+ "truth": {
+  "mod": "CW",
+  "family": "CW",
+  "pw": 8.03e-06,
+  "f_off": 5707466.371542452,
+  "snr_db": 12.157881350136105
+ }
+}

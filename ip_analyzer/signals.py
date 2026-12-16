@@ -164,51 +164,55 @@ def make_pulse(mod: str, fs: float, pw: float, rng: np.random.Generator,
 # Sinh chuỗi xung đã số hóa
 # ----------------------------------------------------------------------------
 def make_record(mod: str, fs: float = 100e6, pw: float = 10e-6, pri: float = 40e-6,
-                n_pulses: int = 6, snr_db: float = 15.0, f_off: float = 0.0,
+                n_pulses: int = 6, snr_db: float | None = 15.0, f_off: float = 0.0,
                 bw: float = 10e6, adc_bits: int = 12, fmt: str = "iq",
-                if_freq: float | None = None, jitter: float = 0.0, seed: int = 0, **kw):
+                if_freq: float | None = None, jitter: float = 0.0, seed: int = 0,
+                imp=None, **kw):
     """Sinh bản ghi số hóa. Trả (samples int16, meta dict).
 
-    samples: (N,2) nếu fmt='iq'; (N,) nếu fmt='real'. SNR tính trên mỗi mẫu, trong toàn băng fs.
+    samples: (N,2) nếu fmt='iq'; (N,) nếu fmt='real'.
+    Nhiễu/tạp nhiễu: truyền `imp` (ip_analyzer.impairments.Impairments) hoặc chỉ `snr_db`
+    (nhiễu nền trắng; snr_db=None → dữ liệu sạch). SNR tính trên mỗi mẫu, trong toàn băng fs.
     """
+    from .impairments import Impairments, apply_impairments
+
     rng = np.random.default_rng(seed)
     pulse, truth = make_pulse(mod, fs, pw, rng, bw=bw, **kw)
     npw = len(pulse)
     lead = int(0.25 * pri * fs)
     pri_n = int(round(pri * fs))
     total = lead + pri_n * n_pulses
-    toas = []
+    toas, idx = [], []
     x = np.zeros(total, complex)
     for k in range(n_pulses):
         j = int(round(rng.uniform(-jitter, jitter) * pri * fs)) if jitter else 0
         st = lead + k * pri_n + j
         toas.append(st / fs)
+        idx.append((st, st + npw))
         x[st:st + npw] += pulse * np.exp(1j * rng.uniform(0, 2 * np.pi))
     n = np.arange(total)
     x *= np.exp(2j * np.pi * f_off * n / fs)
-    sigma = np.sqrt(1.0 / (2 * 10 ** (snr_db / 10)))
-    if fmt == "iq":
-        x += sigma * (rng.standard_normal(total) + 1j * rng.standard_normal(total))
-    else:
-        # trung tần thực: nhiễu băng gốc chỉ được chiếm ±fs/4 (không gập phổ); bù công suất để SNR danh định không đổi
-        nz = sigma * np.sqrt(2) * (rng.standard_normal(total) + 1j * rng.standard_normal(total))
-        fr = np.fft.fftfreq(total, 1 / fs)
-        x += np.fft.ifft(np.fft.fft(nz) * (np.abs(fr) < 0.24 * fs))
+    imp = imp if imp is not None else Impairments(snr_db=snr_db)
+    real = fmt != "iq"
+    x = apply_impairments(x, fs, imp, rng, p_sig=1.0, pulses=idx, real_if=real, unit_fs=2.0)
+    snr_db = imp.snr_db
     full = 2 ** (adc_bits - 1) - 1
     if fmt == "iq":
-        q = np.clip(np.round(x * 0.5 * full), -full - 1, full)
-        samples = np.stack([q.real, q.imag], axis=1).astype(np.int16)
+        y = x * 0.5 * imp.adc_drive * full
+        samples = np.stack([np.clip(np.round(y.real), -full - 1, full),
+                            np.clip(np.round(y.imag), -full - 1, full)], axis=1).astype(np.int16)
         file_fmt = "iq_int16"
     else:
         if_freq = if_freq if if_freq is not None else fs / 4
         r = (x * np.exp(2j * np.pi * if_freq * n / fs)).real
-        samples = np.clip(np.round(r * 0.35 * full), -full - 1, full).astype(np.int16)
+        samples = np.clip(np.round(r * 0.35 * imp.adc_drive * full), -full - 1, full).astype(np.int16)
         file_fmt = "real_int16"
     truth.update(f_off=f_off, snr_db=snr_db)
     meta = {
         "version": 1, "format": file_fmt, "fs": fs, "adc_bits": adc_bits,
         "if_freq": if_freq if fmt != "iq" else 0.0, "n_samples": int(total),
         "pri": pri, "n_pulses": n_pulses, "toas": toas, "snr_db": snr_db,
+        "impairments": imp.to_dict(), "clean": imp.is_clean(),
         "truth": truth,
     }
     return samples, meta

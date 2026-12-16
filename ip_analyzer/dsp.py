@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.ndimage import median_filter, uniform_filter1d, binary_closing, label
+from scipy.ndimage import median_filter, uniform_filter1d, binary_closing, binary_dilation, label
 from scipy.signal import stft as _stft
 from scipy.signal.windows import tukey
 
@@ -23,16 +23,17 @@ class PulseInfo:
     snr_db: float       # SNR trên mỗi mẫu (toàn băng fs)
 
 
-def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16, thr_frac: float = 0.25):
+def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16, thr_frac: float = 0.12):
     """Phát hiện xung theo đường bao công suất. Trả (list[PulseInfo], noise_power)."""
     p = np.abs(x) ** 2
     L = 8
     ps = uniform_filter1d(p, L, mode="nearest")
-    noise = float(np.median(ps)) * 1.05
+    noise = max(float(np.median(ps)) * 1.05, 1e-12)   # dữ liệu sạch: nền ≈ 0
     top = float(np.percentile(ps, 99))
     if top < 4 * noise:
         return [], noise
-    thr = noise + thr_frac * (top - noise)
+    sig_ps = max(float(np.median(ps)) - float(np.percentile(ps, 16)), 0.0)   # độ lệch chuẩn của nền sau làm trơn
+    thr = max(noise + thr_frac * (top - noise), noise + 4.0 * sig_ps)
     mask = ps > thr
     d = np.diff(np.concatenate([[0], mask.astype(int), [0]]))
     starts, stops = np.where(d == 1)[0], np.where(d == -1)[0]
@@ -50,6 +51,8 @@ def detect_pulses(x: np.ndarray, fs: float, min_len: int = 16, thr_frac: float =
             continue
         core = ps[a + (b - a) // 4: b - (b - a) // 4]
         plateau = float(np.median(core))
+        if len(core) > 8 and np.std(core) / max(np.mean(core), 1e-18) > 0.6:
+            continue   # đỉnh nhiễu ngẫu nhiên (đường bao không phẳng) – không phải xung
         half = noise + 0.5 * (plateau - noise)
         lo, hi = max(0, a - 2 * L), min(len(p), b + 2 * L)
         above = np.where(ps4[lo:hi] > half)[0]
@@ -129,10 +132,17 @@ def occupied_band(x: np.ndarray, fs: float, noise_model: NoiseModel | None = Non
         noise = float(np.percentile(psd, 30)) / 0.357
         nref = np.full_like(sm, noise)
     # ngưỡng: > 5x nhiễu cục bộ và > -35 dB so với đỉnh phổ (loại thùy phụ/rò phổ)
-    above = sm > np.maximum(5.0 * nref, 3e-4 * sm.max())
+    # vạch phổ nhiễu dừng (đơn tần...) có sẵn trong nền nhiễu: loại khỏi bao lồi và sẽ được lọc notch
+    lines = np.zeros(nfft, bool)
+    line_core = np.zeros(nfft, bool)
+    if ref is not None:
+        base = median_filter(nref, size=max(31, nfft // 16), mode="nearest")
+        line_core = nref > 15.0 * base
+        lines = binary_dilation(line_core, structure=np.ones(k + 5, bool))
+    above = (sm > np.maximum(5.0 * nref, 3e-4 * sm.max())) & ~lines
     if not above.any():
         c = f[int(np.argmax(sm))]
-        return dict(f_lo=c, f_hi=c, center=c, bw=0.0, snr_band_db=0.0, noise_psd=noise)
+        return dict(f_lo=c, f_hi=c, center=c, bw=0.0, snr_band_db=0.0, noise_psd=noise, notches=[])
     gap = max(3, int(0.08 * nfft))
     closed = binary_closing(np.pad(above, gap), structure=np.ones(gap, bool))[gap:-gap]
     lab, nl = label(closed)
@@ -150,20 +160,28 @@ def occupied_band(x: np.ndarray, fs: float, noise_model: NoiseModel | None = Non
     nb = hi - lo + 1
     nb_noise = nref[lo:hi + 1].sum()
     sig = max(psd[lo:hi + 1].sum() - nb_noise, 1e-18)
-    snr_band = sig / nb_noise
+    snr_band = sig / max(nb_noise, 1e-18)
     ps = psd[lo:hi + 1]
     center = float(np.sum(f[lo:hi + 1] * ps) / ps.sum())
-    return dict(f_lo=float(f[lo]), f_hi=float(f[hi]), center=center,
+    notch = []
+    if line_core.any():   # chỉ khoét các vạch THỰC SỰ hẹp và rất mạnh (đơn tần), không khoét nhiễu băng rộng
+        d = np.diff(np.concatenate([[0], line_core.astype(int), [0]]))
+        for a_, b_ in zip(np.where(d == 1)[0], np.where(d == -1)[0]):
+            if b_ - a_ <= 40 and nref[a_:b_].max() > 50.0 * base[a_:b_].min() and b_ > lo and a_ < hi:
+                notch.append((float(f[max(a_ - 2, 0)]), float(f[min(b_ + 2, nfft - 1)])))
+    return dict(f_lo=float(f[lo]), f_hi=float(f[hi]), center=center, notches=notch,
                 bw=float((hi - lo) * df), snr_band_db=float(10 * np.log10(snr_band)),
                 noise_psd=noise)
 
 
-def band_filter(x: np.ndarray, fs: float, f_lo: float, f_hi: float):
+def band_filter(x: np.ndarray, fs: float, f_lo: float, f_hi: float, notches=None):
     """Lọc thông dải miền tần số với sườn mềm (tăng SNR trước khi đo tần số/pha)."""
     n = len(x)
     f = np.fft.fftfreq(n, 1 / fs)
     tw = max(0.1 * (f_hi - f_lo), 4 * fs / n)
     h = np.clip((f - (f_lo - tw)) / tw, 0, 1) * np.clip(((f_hi + tw) - f) / tw, 0, 1)
+    for a, b in (notches or []):          # khoét vạch nhiễu đơn tần nằm trong băng
+        h = h * (1 - ((f >= a) & (f <= b)))
     return np.fft.ifft(np.fft.fft(x) * h)
 
 

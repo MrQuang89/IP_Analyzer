@@ -58,6 +58,7 @@ Các dạng được nhận dạng: **CW** (không điều chế), **LFM**, **NL
 | FR-6 | Sinh tín hiệu giả lập có kiểm soát và lưu thành bản ghi; sinh bộ dữ liệu mẫu. |
 | FR-7 | Đánh giá hàng loạt trên thư mục có nhãn thật, hiển thị đúng/sai. |
 | FR-8 | Xuất báo cáo JSON/TXT; có giao diện dòng lệnh (`generate`, `analyze`, `evaluate`). |
+| FR-10 | **Trộn nhiễu/tạp nhiễu/méo** vào dữ liệu: khi sinh mới hoặc trộn vào bản ghi sạch có sẵn (§4.5). |
 | FR-9 | **Chế độ phân tích thủ công:** người dùng ép loại tín hiệu và chỉnh tham số phân tích cho từng loại (§8.1). |
 
 ### 2.2 Yêu cầu phi chức năng
@@ -189,6 +190,47 @@ Các dạng mã pha dùng chip hình chữ nhật, ≥ 8 mẫu/chip.
 ### 4.4 Bộ dữ liệu mẫu (`data/`)
 
 `python -m ip_analyzer generate --out data` tạo 50 bản ghi: 15 dạng × 3 mức SNR (25/15/10 dB) + 5 bản ghi trung tần thực. Mỗi bản ghi: fs = 100 MHz, 6 xung, PW 8–15 µs, PRI 40–60 µs, B 8–25 MHz, lệch tần ±6 MHz; ~100–140 kB.
+
+### 4.5 Trộn nhiễu và tạp nhiễu (dữ liệu sạch → dữ liệu phức tạp)
+
+Mặc định có thể sinh **dữ liệu sạch** (bỏ chọn mọi nhiễu, `snr_db=None`) rồi **trộn nhiễu** theo hai cách:
+
+* **Khi sinh mới:** hộp thoại *Sinh tín hiệu giả lập* → thẻ *Nhiễu và tạp nhiễu*; hoặc `make_record(..., imp=Impairments(...))`.
+* **Trộn vào bản ghi có sẵn:** *Công cụ ▸ Trộn nhiễu vào bản ghi đang mở…* (giao diện) hoặc `python -m ip_analyzer degrade sach.bin ra.bin --snr 8 --tone-sir 10 …`. Công suất tín hiệu để đặt SNR/SIR được đo từ các xung phát hiện được trong bản ghi.
+
+Lớp `impairments.Impairments` mô tả các thành phần; thứ tự áp dụng: **kênh → cộng thêm → máy thu → ADC**.
+
+| Nhóm | Thành phần | Tham số | Mô hình |
+|---|---|---|---|
+| Kênh | Đa đường (echo) | biên độ tương đối, trễ | $x(t)+g\,e^{jarphi}x(t-\Delta)$ → nhiễu xuyên chip (ISI) |
+| | Fading biên độ | σ (dB) | nhân mỗi xung hệ số $10^{N(0,\sigma)/20}$ |
+| | Nhiễu pha | σ bước (rad/mẫu) | $x\,e^{j\theta[n]}$, $\theta$ = bước ngẫu nhiên (random walk) |
+| Cộng thêm | Nhiễu nền | SNR; trắng / hồng 1/f / thông thấp | Gauss phức, công suất $P_s/\text{SNR}$ |
+| | Nhiễu đơn tần | SIR, tần số | sóng mang liên tục |
+| | Nhiễu băng hẹp | SIR, tâm, băng thông | Gauss lọc thông dải |
+| | Nhiễu xung | INR, mật độ (xung/ms) | gai ngẫu nhiên dài 3 mẫu |
+| | Xung radar lạ | SIR, dạng điều chế, PW, PRI, lệch tần | chuỗi xung khác, bất đồng bộ, chồng lẫn |
+| Máy thu | Mất cân bằng I/Q | lệch biên độ (dB), lệch pha (°) | $Q' = g(Q\cos\varphi + I\sin\varphi)$ |
+| | Lệch DC | % full-scale | cộng hằng |
+| ADC | Quá tải/bão hòa | hệ số tăng ích | cắt đỉnh (clipping) trước khi lượng tử |
+
+Siêu dữ liệu `.json` lưu khối `impairments` và cờ `clean`; `python -m ip_analyzer generate --clean` sinh bộ **sạch** (`data_clean/`), `--hard` sinh bộ **khó** (`data_hard/`: mỗi dạng × 2 bản ghi, tổ hợp ngẫu nhiên 1–2 loại nhiễu/méo cộng nhiễu nền 10–16 dB).
+
+**Điều chỉnh phía phân tích để chịu được tạp nhiễu** (đã đưa vào §6): nền nhiễu đo **từ khoảng nghỉ** (không giả thiết trắng); vạch phổ dừng (đơn tần) bị loại khỏi bao lồi và được khoét (notch) khi nằm trong băng; ngưỡng phát hiện xung thêm điều kiện $\ge 4\sigma$ của nền đã làm trơn và loại các đỉnh có đường bao không phẳng (CV > 0.6) để không nhận nhầm nhiễu băng hẹp là xung. Xung radar lạ được phát hiện và phân loại như xung bình thường; `evaluate` ghép xung theo TOA thật và báo riêng số "xung lạ".
+
+**Độ bền đo được** (`python scripts/stress_test.py 3`; mỗi điều kiện: 15 dạng × 3 lần × 4 xung; sai gồm cả xung bị bỏ sót):
+
+| Điều kiện (cộng thêm AWGN 15 dB trừ khi ghi khác) | Đúng |
+|---|---|
+| Sạch / AWGN 15 dB | 100 % / 100 % |
+| Nhiễu hồng 1/f (12 dB) · thông thấp ±10 MHz (10 dB) | 89 % · 89 % |
+| Đơn tần SIR 5 dB · băng hẹp SIR 12 dB | 98 % · 91 % |
+| Nhiễu xung INR 10 dB | 100 % |
+| Radar lạ SIR 5 dB | 82 % |
+| Đa đường −8 dB, trễ 1.5 µs | 77 % |
+| Fading 2 dB · nhiễu pha 0.02 rad/mẫu · I/Q 1 dB/5° · DC 3 % · ADC ×1.6 | 100 % cho từng loại |
+
+Họ nhạy nhất với nhiễu nền màu và đa đường là **Frank/P1** (mã pha có bước nhỏ). Bộ `data_hard/`: 25/30 bản ghi đúng hoàn toàn (nhiễu pha mạnh làm tần số tức thời trôi, nên NLFM bị nhận nhầm FSK ở một số xung).
 
 ---
 

@@ -60,6 +60,23 @@ def analyze_record(x: np.ndarray, fs: float, meta: dict | None = None,
     return rr
 
 
+def score_against_truth(rr: RecordResult, meta: dict, tol: float = 2e-6):
+    """Chấm điểm theo TOA thật: (xung truth đúng họ, tổng xung truth, số xung lạ phát hiện thêm)."""
+    truth = meta.get("truth", {}).get("family")
+    toas = meta.get("toas")
+    if not truth or not toas:
+        n = len(rr.pulses)
+        return sum(p.family == truth for p in rr.pulses), n, 0
+    ok = 0
+    used = set()
+    for t in toas:
+        c = [i for i, p in enumerate(rr.pulses) if abs(p.info.toa - t) < tol]
+        if c:
+            used.add(c[0])
+            ok += rr.pulses[c[0]].family == truth
+    return ok, len(toas), len(rr.pulses) - len(used)
+
+
 def summary_dict(rr: RecordResult) -> dict:
     def conv(v):
         if isinstance(v, (np.floating, np.integer)):
