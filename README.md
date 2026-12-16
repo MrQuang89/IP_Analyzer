@@ -1,0 +1,52 @@
+# IP Analyzer – Phân tích điều chế nội xung radar
+
+Phần mềm **chạy độc lập trên PC** (giao diện PySide6) để phân tích **điều chế nội xung (MOP)** của tín hiệu radar đã số hóa, kèm **bộ sinh dữ liệu giả lập** và **tài liệu thiết kế**.
+
+* Phát hiện xung; đo TOA, PW, PRI/PRF, biên độ, SNR.
+* Phân loại: **CW, LFM, NLFM, SFM, FSK (BFSK/MFSK/Costas), BPSK (Barker, chuỗi m), QPSK, Frank/P1, P3/P4**.
+* Ước lượng tham số theo từng dạng: băng thông, tốc độ quét tần, chỉ số điều chế, độ rộng chip, mã pha, chuỗi nhảy tần…
+* Đồ thị: chuỗi xung, f(t), pha, STFT, phổ, nén xung; xuất báo cáo JSON/TXT; đánh giá hàng loạt.
+* Dữ liệu giả lập: 15 dạng điều chế, AWGN, độ lệch tần, ADC 12 bit, định dạng IQ hoặc trung tần thực.
+
+📄 **Tài liệu thiết kế (phân loại điều chế & nguyên lý phân tích tham số):** [`docs/Thiet_ke_phan_mem.md`](docs/Thiet_ke_phan_mem.md)
+
+## Cài đặt & chạy
+
+```bash
+pip install -r requirements.txt
+python -m ip_analyzer                      # mở giao diện (tự nạp thư mục data/ nếu có)
+```
+
+Dòng lệnh:
+
+```bash
+python -m ip_analyzer generate --out data  # sinh lại bộ dữ liệu mẫu (50 bản ghi)
+python -m ip_analyzer analyze data/COSTAS_snr15.bin          # báo cáo văn bản (--json cho JSON)
+python -m ip_analyzer evaluate data        # chấm độ chính xác trên dữ liệu có nhãn
+python -m pytest -q                        # kiểm thử
+python scripts/benchmark.py 6              # Monte-Carlo độ chính xác theo SNR
+```
+
+## Đóng gói thành phần mềm độc lập (.exe)
+
+```bash
+pip install -r requirements-dev.txt
+python scripts/build_exe.py                # -> dist/IP_Analyzer/IP_Analyzer(.exe)
+```
+
+Workflow GitHub Actions (`.github/workflows/build.yml`) tự chạy kiểm thử và dựng bản Windows/Linux/macOS (tải ở mục *Actions ▸ Artifacts*).
+
+## Định dạng dữ liệu
+
+`<tên>.bin` – `int16` little-endian: IQ xen kẽ (`I,Q,I,Q…`) hoặc thực trung tần; `<tên>.json` – siêu dữ liệu `fs`, `format` (`iq_int16`/`real_int16`), `if_freq`, `adc_bits`, và khối `truth` (nhãn thật dùng để chấm điểm). Nếu thiếu `.json`, nhập fs/định dạng ở khung bên trái giao diện. Cũng đọc được `.npy`.
+
+## Kết quả kiểm thử
+
+Bộ `data/`: 50/50 bản ghi đúng. Monte-Carlo (15 dạng, xung đúng họ): 96 % @6 dB, 98.6 % @8 dB, 99.7 % @10 dB, 100 % @≥15 dB (SNR mỗi mẫu toàn băng, fs = 100 MHz). Chi tiết ở §9 tài liệu thiết kế.
+
+## Cấu trúc
+
+```
+ip_analyzer/   signals (sinh) · recio · dsp · classify (lõi nhận dạng) · analyzer · report · cli · gui/
+data/          bộ dữ liệu mẫu      tests/   pytest      docs/   tài liệu thiết kế      scripts/   benchmark, build_exe
+```
