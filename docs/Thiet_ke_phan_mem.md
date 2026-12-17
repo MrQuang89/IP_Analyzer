@@ -74,14 +74,14 @@ Các dạng được nhận dạng: **CW** (không điều chế), **LFM**, **NL
 ### 3.1 Sơ đồ khối
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph SRC[Nguồn dữ liệu]
       G[signals.py<br/>Bộ sinh tín hiệu + ADC]
       F[(.bin/.json/.npy)]
     end
     G --> F
     F --> IO[recio.py<br/>Đọc/ghi, Hilbert + hạ tần]
-    IO --> X[x[n] phức băng gốc]
+    IO --> X["x[n] phức băng gốc"]
     X --> D1[dsp.detect_pulses<br/>phát hiện xung]
     D1 --> NM[dsp.NoiseModel<br/>phổ nhiễu từ khoảng nghỉ]
     D1 --> P[Từng xung]
@@ -147,15 +147,15 @@ $$ s(t)=a(t)\,e^{j\phi(t)},\qquad 0\le t\le \tau $$
 
 Tín hiệu thu số hóa (băng gốc):
 
-$$ x[n]=\sum_{k} A\,s\!\left(\tfrac{n}{f_s}-T_k\right)e^{j(2\pi f_{off} n/f_s+\theta_k)}+w[n] $$
+$$ x[n]=\sum_{k} A\,s\!\left(\tfrac{n}{f_s}-T_k\right)e^{j(2\pi f_{\mathrm{off}} n/f_s+\theta_k)}+w[n] $$
 
-với $T_k$ là TOA của xung thứ $k$ (PRI cố định hoặc jitter), $f_{off}$ độ lệch sóng mang so với tâm số hóa, $\theta_k$ pha đầu ngẫu nhiên mỗi xung, $w[n]$ nhiễu Gauss phức trắng với phương sai đặt theo
+với $T_k$ là TOA của xung thứ $k$ (PRI cố định hoặc jitter), $f_{\mathrm{off}}$ độ lệch sóng mang so với tâm số hóa, $\theta_k$ pha đầu ngẫu nhiên mỗi xung, $w[n]$ nhiễu Gauss phức trắng với phương sai đặt theo
 $\text{SNR}=A^2/\sigma_w^2$ (trên **mỗi mẫu**, trong toàn băng $f_s$).
 
 **Số hóa (ADC):** $x$ được nhân hệ số về $\approx 0.5$ full-scale, làm tròn tới số nguyên $b$ bit (mặc định 12 bit) và cắt (clip), lưu `int16`.
 
 * Định dạng **IQ**: `I0,Q0,I1,Q1,…` – mô phỏng thu đồng bộ I/Q.
-* Định dạng **real IF**: $r[n]=\Re\{x[n]e^{j2\pi f_{IF}n/f_s}\}$ với $f_{IF}=f_s/4$ (ADC lấy mẫu trực tiếp trung tần). Nhiễu băng gốc được giới hạn $\pm0.24f_s$ để tránh gập phổ. Khi đọc, phần mềm tạo tín hiệu giải tích bằng biến đổi Hilbert rồi hạ tần về băng gốc.
+* Định dạng **real IF**: $r[n]=\Re\{x[n]e^{j2\pi f_{\mathrm{IF}}n/f_s}\}$ với $f_{\mathrm{IF}}=f_s/4$ (ADC lấy mẫu trực tiếp trung tần). Nhiễu băng gốc được giới hạn $\pm0.24f_s$ để tránh gập phổ. Khi đọc, phần mềm tạo tín hiệu giải tích bằng biến đổi Hilbert rồi hạ tần về băng gốc.
 
 ### 4.2 Siêu dữ liệu `.json`
 
@@ -347,7 +347,7 @@ Là loại mã **xấp xỉ điều tần tuyến tính** nhưng thực hiện b
 ### 6.1 Chuẩn hóa đầu vào
 
 * **IQ:** $x[n]=(I+jQ)/2^{b-1}$.
-* **Real IF:** $x_a=\text{Hilbert}(r)$ (tín hiệu giải tích, loại phổ âm) rồi $x[n]=x_a[n]e^{-j2\pi f_{IF}n/f_s}$.
+* **Real IF:** $x_a=\text{Hilbert}(r)$ (tín hiệu giải tích, loại phổ âm) rồi $x[n]=x_a[n]e^{-j2\pi f_{\mathrm{IF}}n/f_s}$.
 
 ### 6.2 Phát hiện xung và tham số ngoài xung (`dsp.detect_pulses`)
 
@@ -405,7 +405,7 @@ Chia $R$ cho $B_h$ làm phép đo **không phụ thuộc thang** và tự hiệu
 
 * **LFM:** $B=|k|\tau$, hướng quét theo dấu $k$, $B\tau$, độ phân giải $1/B$.
 * **SFM:** $f_m$ = đỉnh FFT (zero-pad ×16) của $f-\bar f$; bình phương tối thiểu $f\approx a\cos 2\pi f_mt+b\sin2\pi f_mt+c$ → $\Delta f=\sqrt{a^2+b^2}$, $\beta=\Delta f/f_m$, số chu kỳ $f_m\tau$, Carson.
-* **NLFM:** $B=P_{98}-P_2$, độ phi tuyến, tỉ số độ dốc đầu/giữa $\big|\dot f_{ends}\big|/\big|\dot f_{mid}\big|$ (tan: > 1).
+* **NLFM:** $B=P_{98}-P_2$, độ phi tuyến, tỉ số độ dốc đầu/giữa $\big|\dot f_{\mathrm{ends}}\big|/\big|\dot f_{\mathrm{mid}}\big|$ (tan: > 1).
 
 ### 6.7 Nhánh sóng mang không đổi (`_analyze_psk`)
 
